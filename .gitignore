@@ -1,0 +1,19 @@
+# data is never committed: WLASL is academic-use-only and clips are personal
+data/raw/*
+data/videos/*
+data/landmarks/*
+data/own/*
+data/models/*
+data/reports/*
+!data/**/.gitkeep
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+node_modules/
+frontend/dist/
+.DS_Store
