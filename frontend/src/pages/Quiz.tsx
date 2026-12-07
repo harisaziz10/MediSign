@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { CameraStage } from '../components/CameraStage'
 import { SkeletonPlayer } from '../components/SkeletonPlayer'
 import { Banner, Card, EmptyState, PageHeader, cx } from '../components/ui'
 import { useSigns } from '../hooks/useSigns'
+import { explainError, sleep, useTake } from '../hooks/useTake'
 import { api } from '../lib/api'
-import type { LandmarkResult } from '../lib/landmarks'
+import { IDLE_LABEL } from '../lib/constants'
 import { store, useSettings, useStore } from '../lib/store'
 
 type Mode = 'watch' | 'sign'
@@ -29,11 +30,12 @@ export function QuizPage() {
   const [options, setOptions] = useState<string[]>([])
   const [answer, setAnswer] = useState<string | null>(null)
   const [streak, setStreak] = useState(0)
-  const [busy, setBusy] = useState(false)
+  const [phase, setPhase] = useState<'ready' | 'counting' | 'recording' | 'checking'>('ready')
+  const [count, setCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
-  const buffer = useRef<number[][]>([])
-  const recording = useRef(false)
+  const take = useTake()
+  const busy = phase !== 'ready'
 
   const names = useMemo(() => signs.map((s) => s.name), [signs])
 
@@ -67,29 +69,32 @@ export function QuizPage() {
     record(option === question, option)
   }
 
-  const onFrame = useCallback((r: LandmarkResult) => {
-    if (!recording.current) return
-    buffer.current.push(Array.from(r.frame, (v) => Math.round(v * 10000) / 10000))
-  }, [])
-
   const signAttempt = async () => {
     if (!question || busy) return
-    setBusy(true)
     setError(null)
-    buffer.current = []
-    recording.current = true
-    await new Promise((r) => window.setTimeout(r, 2200))
-    recording.current = false
     try {
-      if (buffer.current.length < 10) throw new Error('Not enough frames - is the camera running?')
-      const prediction = await api.recognizeClip(buffer.current)
-      const given = prediction.sign ?? 'none'
+      setPhase('counting')
+      for (let i = 2; i > 0; i--) {
+        setCount(i)
+        await sleep(800)
+        if (!take.isAlive()) return
+      }
+      setPhase('recording')
+      const { frames, handFrames } = await take.capture(2200)
+      if (!take.isAlive()) return
+
+      setPhase('checking')
+      if (frames.length < 10) throw new Error('Not enough frames - is the camera running?')
+      if (handFrames < 5) throw new Error('I could not see your hands. Move them into frame and try again.')
+      const prediction = await api.recognizeClip(frames)
+      if (!take.isAlive()) return
+      const given = !prediction.sign || prediction.sign === IDLE_LABEL ? 'none' : prediction.sign
       setAnswer(given)
       record(given === question, given)
     } catch (e) {
-      setError((e as Error).message)
+      if (take.isAlive()) setError(explainError(e))
     } finally {
-      setBusy(false)
+      if (take.isAlive()) setPhase('ready')
     }
   }
 
@@ -196,19 +201,23 @@ export function QuizPage() {
               </p>
               <div className="mt-4">
                 <CameraStage
-                  onFrame={onFrame}
+                  onFrame={take.onFrame}
                   mirror={settings.mirror}
                   debug={settings.debug}
                   badge={
-                    busy ? (
+                    phase === 'recording' ? (
                       <span className="chip animate-ring bg-rose-500 text-white">Recording…</span>
+                    ) : phase === 'counting' ? (
+                      <span className="chip bg-amber-400 text-amber-950">Get ready… {count}</span>
+                    ) : phase === 'checking' ? (
+                      <span className="chip bg-slate-900/80 text-slate-200">Checking…</span>
                     ) : (
                       <span className="chip bg-slate-900/80 text-slate-200">Ready</span>
                     )
                   }
                   footer={
-                    <button type="button" className="btn-primary" disabled={busy} onClick={signAttempt}>
-                      {busy ? 'Recording…' : 'Sign it now'}
+                    <button type="button" className="btn-primary" disabled={busy} onClick={() => void signAttempt()}>
+                      {phase === 'checking' ? 'Checking…' : busy ? 'Recording…' : 'Sign it now'}
                     </button>
                   }
                 />
@@ -229,7 +238,11 @@ export function QuizPage() {
                 {answer === question ? 'Correct' : `Not quite - that was "${question}"`}
               </p>
               {mode === 'sign' && answer !== question && (
-                <p className="mt-0.5">The model read your signing as “{answer}”.</p>
+                <p className="mt-0.5">
+                  {answer === 'none'
+                    ? 'The model did not see a clear sign. Sign larger and slower during the whole take.'
+                    : `The model read your signing as “${answer}”.`}
+                </p>
               )}
               <button type="button" className="btn-primary mt-3" onClick={nextQuestion}>
                 Next question

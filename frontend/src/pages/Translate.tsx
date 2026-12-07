@@ -5,7 +5,7 @@ import { Banner, Card, ConfidenceBar, PageHeader, cx } from '../components/ui'
 import { useRecognizer } from '../hooks/useRecognizer'
 import { useSigns } from '../hooks/useSigns'
 import { api } from '../lib/api'
-import { N_FEATURES } from '../lib/constants'
+import { IDLE_LABEL, N_FEATURES } from '../lib/constants'
 import type { LandmarkResult } from '../lib/landmarks'
 import { speak, useSettings } from '../lib/store'
 
@@ -25,13 +25,14 @@ export function TranslatePage() {
     },
   })
 
+  const { send } = recogniser
   const onFrame = useCallback(
     (r: LandmarkResult) => {
-      recogniser.send(r.frame)
+      send(r.frame)
       ring.current.push(Array.from(r.frame, (v) => Math.round(v * 10000) / 10000))
       if (ring.current.length > RING_FRAMES) ring.current.shift()
     },
-    [recogniser],
+    [send],
   )
 
   const submitCorrection = async (label: string) => {
@@ -53,6 +54,7 @@ export function TranslatePage() {
 
   const state = recogniser.state
   const last = recogniser.last
+  const attempt = recogniser.attempt
   const connected = recogniser.status === 'open'
 
   return (
@@ -84,6 +86,17 @@ export function TranslatePage() {
           >
             Start it with <code className="font-mono">uvicorn backend.app:app --port 8000</code>. The
             page will reconnect on its own.
+          </Banner>
+        </div>
+      )}
+
+      {connected && recogniser.warning && (
+        <div className="mb-4">
+          <Banner tone="error" title="The recogniser has no trained model">
+            The backend is running but cannot translate anything yet. Run{' '}
+            <code className="font-mono">scripts/extract_wlasl_landmarks.py</code>, then{' '}
+            <code className="font-mono">scripts/train.py</code>, then restart the backend
+            (GUIDE.md section 4).
           </Banner>
         </div>
       )}
@@ -131,6 +144,14 @@ export function TranslatePage() {
                 </p>
               )}
             </div>
+
+            {!last?.sign && attempt?.top?.[0] && !recogniser.warning && (
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                Not sure. Best guess was{' '}
+                <strong className="capitalize">{attempt.top[0].sign === IDLE_LABEL ? 'no sign' : attempt.top[0].sign}</strong>{' '}
+                at {(attempt.top[0].confidence * 100).toFixed(0)}%. Try again, a little larger and slower.
+              </p>
+            )}
 
             {last && (
               <div className="mt-4 space-y-3">

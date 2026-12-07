@@ -3,7 +3,6 @@ data/raw/*
 data/videos/*
 data/landmarks/*
 data/own/*
-data/models/*
 data/reports/*
 !data/**/.gitkeep
 
@@ -17,3 +16,4 @@ venv/
 node_modules/
 frontend/dist/
 .DS_Store
+*.egg-info/

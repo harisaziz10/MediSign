@@ -36,6 +36,11 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=TRAIN.seed)
     ap.add_argument("--hidden", type=int, default=TRAIN.hidden)
     ap.add_argument("--no-augment", action="store_true")
+    ap.add_argument(
+        "--own-in-train",
+        action="store_true",
+        help="always train on clips you recorded yourself; validate only on WLASL signers",
+    )
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
 
@@ -51,10 +56,26 @@ def main() -> int:
     if thin:
         print(f"WARNING: very few examples for: {', '.join(thin)}")
 
-    folds = grouped_folds(groups, n_folds=cfg.n_folds, seed=cfg.seed)
-    val_idx = folds[0]
-    train_idx = np.array([i for i in range(len(y)) if i not in set(val_idx.tolist())])
-    print(f"train {len(train_idx)} clips / val {len(val_idx)} clips (validation signers held out)")
+    own_mask = np.array([not str(g).startswith("wlasl_") for g in groups])
+    wlasl_idx = np.where(~own_mask)[0]
+
+    if args.own_in_train and len(wlasl_idx) > 0:
+        # Hold out WLASL signers only, so every clip you recorded is trained on.
+        folds = grouped_folds(groups[wlasl_idx], n_folds=cfg.n_folds, seed=cfg.seed)
+        val_idx = wlasl_idx[folds[0]]
+        print("--own-in-train: validation uses WLASL signers only, so this number says "
+              "nothing about how well it reads YOU. Test with a different person.")
+    else:
+        folds = grouped_folds(groups, n_folds=cfg.n_folds, seed=cfg.seed)
+        val_idx = folds[0]
+        own_in_val = int(own_mask[val_idx].sum())
+        if own_in_val:
+            print(f"WARNING: {own_in_val} of your own clips landed in the validation fold, "
+                  "so the model is NOT trained on them. Re-run with --own-in-train.")
+    val_set = set(val_idx.tolist())
+    train_idx = np.array([i for i in range(len(y)) if i not in val_set])
+    print(f"train {len(train_idx)} clips ({int(own_mask[train_idx].sum())} of them your own) / "
+          f"val {len(val_idx)} clips (validation signers held out)")
 
     model, hist = train_one(
         args.model,

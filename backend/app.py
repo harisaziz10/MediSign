@@ -304,7 +304,13 @@ async def ws_recognize(ws: WebSocket) -> None:
     """
     await ws.accept()
     segmenter = LiveSegmenter(SEGMENT)
-    gate = PredictionGate(SmoothingConfig(**vars(SMOOTHING)))
+    # The live path classifies once per *finished sign*, not once per frame, so the
+    # gate sees one prediction per sign. The default consecutive_k (4) is meant for
+    # per-frame predictions and would mean signing the same word four times in a row
+    # before anything appeared. The segmenter already provides the stability.
+    live_cfg = SmoothingConfig(**vars(SMOOTHING))
+    live_cfg.consecutive_k = 1
+    gate = PredictionGate(live_cfg)
 
     try:
         while True:
@@ -352,7 +358,8 @@ async def ws_recognize(ws: WebSocket) -> None:
                 continue
 
             # A sign just ended: classify the whole segment.
-            label, conf, probs = RECOGNISER.predict(segment.frames)
+            # segment.frames came out of the segmenter already normalised.
+            label, conf, probs = RECOGNISER.predict(segment.frames, normalised=True)
             decision = gate.update(label, conf)
             await ws.send_json(
                 {

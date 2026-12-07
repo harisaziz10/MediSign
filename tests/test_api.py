@@ -140,3 +140,71 @@ def test_recognize_once_with_a_model():
     body = client.post("/recognize", json={"frames": synthetic_stream()}).json()
     assert body["sign"]
     assert 0.0 <= body["confidence"] <= 1.0
+
+
+# --------------------------------------------------------------------------
+# Regression tests for the live Translate path
+# --------------------------------------------------------------------------
+
+class _StubRecogniser:
+    """Always answers 'water' at 95%, and records what it was given."""
+
+    ready = True
+    backend = "stub"
+    labels = ["water", "idle"]
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, bool]] = []
+
+    def predict(self, frames, normalised: bool = False):
+        self.calls.append((len(frames), normalised))
+        return "water", 0.95, np.array([0.95, 0.05], dtype=np.float32)
+
+
+def test_one_finished_sign_produces_a_result(monkeypatch):
+    """A single sign must reach state 'result' (the gate used to need 4 in a row)."""
+    import backend.app as backend_app
+
+    stub = _StubRecogniser()
+    monkeypatch.setattr(backend_app, "RECOGNISER", stub)
+
+    results = []
+    with client.websocket_connect("/ws/recognize") as ws:
+        for frame in synthetic_stream():
+            ws.send_json({"type": "frame", "frame": frame})
+            results.append(ws.receive_json())
+
+    emitted = [r for r in results if r.get("state") == "result"]
+    assert len(emitted) == 1, [r.get("state") for r in results]
+    assert emitted[0]["sign"] == "water"
+    assert emitted[0]["emitted"] is True
+
+
+def test_live_segments_are_not_normalised_twice(monkeypatch):
+    import backend.app as backend_app
+
+    stub = _StubRecogniser()
+    monkeypatch.setattr(backend_app, "RECOGNISER", stub)
+
+    with client.websocket_connect("/ws/recognize") as ws:
+        for frame in synthetic_stream():
+            ws.send_json({"type": "frame", "frame": frame})
+            ws.receive_json()
+
+    assert stub.calls, "the segmenter never produced a sign"
+    assert all(normalised for _, normalised in stub.calls)
+
+
+def test_preprocess_accepts_already_normalised_frames():
+    from medisign.inference import Recogniser
+    from medisign.normalise import normalise_clip
+
+    raw = np.asarray(synthetic_stream(), dtype=np.float32)
+    rec = Recogniser()
+    via_raw = rec.preprocess(raw)
+    via_normalised = rec.preprocess(normalise_clip(raw), normalised=True)
+    assert np.allclose(via_raw, via_normalised)
+
+    # And prove the bug being guarded against: normalising twice changes the data.
+    twice = rec.preprocess(normalise_clip(raw), normalised=False)
+    assert not np.allclose(via_raw, twice)

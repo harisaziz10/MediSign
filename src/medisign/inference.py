@@ -73,19 +73,28 @@ class Recogniser:
     def ready(self) -> bool:
         return self.backend != "none" and bool(self.labels)
 
-    def preprocess(self, frames: np.ndarray) -> np.ndarray:
-        """(T, 227) raw -> (1, 30, 227) normalised, resampled."""
+    def preprocess(self, frames: np.ndarray, normalised: bool = False) -> np.ndarray:
+        """(T, 227) -> (1, 30, 227) normalised, resampled.
+
+        ``frames`` are raw browser landmarks by default. Pass ``normalised=True`` if
+        they have already been through ``normalise_frame`` (the live segmenter works
+        on normalised frames). Normalising twice is NOT harmless: the second pass
+        re-centres each hand on its body-relative wrist slot and destroys the hand
+        shape, so the model would be fed garbage.
+        """
         frames = np.asarray(frames, dtype=np.float32)
         if frames.ndim != 2 or frames.shape[1] != N_FEATURES:
             raise ValueError(f"expected (T, {N_FEATURES}), got {frames.shape}")
-        clip = resample(normalise_clip(frames), SEQ_LEN)
+        clip = resample(frames if normalised else normalise_clip(frames), SEQ_LEN)
         return clip[None, ...].astype(np.float32)
 
-    def predict(self, frames: np.ndarray) -> tuple[str, float, np.ndarray]:
+    def predict(
+        self, frames: np.ndarray, normalised: bool = False
+    ) -> tuple[str, float, np.ndarray]:
         """Returns ``(label, confidence, full_probability_vector)``."""
         if not self.ready:
             raise RuntimeError("no model loaded - train and export one first")
-        batch = self.preprocess(frames)
+        batch = self.preprocess(frames, normalised=normalised)
 
         if self.backend == "onnx":
             logits = self._session.run(None, {self._input_name: batch})[0]

@@ -47,7 +47,16 @@ export function useLandmarkStream(
 
   onFrameRef.current = onFrame
 
+  // Every call to start() gets a generation number. stop() bumps it, which
+  // invalidates any start() still waiting on the models or the camera. Without
+  // this, React StrictMode (which mounts, unmounts and re-mounts every
+  // component in `npm run dev`) leaves two start() calls racing: the stale one
+  // fails and switches the shared `running` flag off, and the surviving one
+  // then draws a dead loop that never delivers a single frame.
+  const generation = useRef(0)
+
   const stop = useCallback(() => {
+    generation.current += 1
     runningRef.current = false
     cancelAnimationFrame(rafRef.current)
     streamRef.current?.getTracks().forEach((t) => t.stop())
@@ -62,14 +71,17 @@ export function useLandmarkStream(
   const start = useCallback(async () => {
     if (runningRef.current) return
     runningRef.current = true
+    const gen = ++generation.current
+    const cancelled = () => gen !== generation.current
     setError(null)
 
+    let engine: LandmarkEngine
     try {
       setStatus('loading-models')
-      const engine = new LandmarkEngine()
+      engine = new LandmarkEngine()
       await engine.init()
-      engineRef.current = engine
     } catch (e) {
+      if (cancelled()) return
       runningRef.current = false
       setStatus('error')
       setError(
@@ -77,6 +89,11 @@ export function useLandmarkStream(
       )
       return
     }
+    if (cancelled()) {
+      engine.close()
+      return
+    }
+    engineRef.current = engine
 
     try {
       setStatus('requesting-camera')
@@ -84,12 +101,17 @@ export function useLandmarkStream(
         video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
         audio: false,
       })
+      if (cancelled()) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
       streamRef.current = stream
       const video = videoRef.current
       if (!video) throw new Error('no video element')
       video.srcObject = stream
       await video.play()
     } catch (e) {
+      if (cancelled()) return
       runningRef.current = false
       const name = (e as DOMException)?.name
       setStatus(name === 'NotAllowedError' ? 'denied' : 'error')
@@ -100,13 +122,14 @@ export function useLandmarkStream(
       )
       return
     }
+    if (cancelled()) return
 
     setStatus('running')
     let frames = 0
     let last = performance.now()
 
     const loop = () => {
-      if (!runningRef.current) return
+      if (!runningRef.current || cancelled()) return
       const video = videoRef.current
       const engine = engineRef.current
       if (video && engine && video.readyState >= 2) {

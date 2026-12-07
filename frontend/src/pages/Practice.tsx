@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { CameraStage } from '../components/CameraStage'
 import { SkeletonPlayer } from '../components/SkeletonPlayer'
 import { Banner, Card, ConfidenceBar, PageHeader, cx } from '../components/ui'
 import { useSigns } from '../hooks/useSigns'
+import { explainError, sleep, useTake } from '../hooks/useTake'
 import { api, type Prediction } from '../lib/api'
-import type { LandmarkResult } from '../lib/landmarks'
+import { IDLE_LABEL } from '../lib/constants'
 import { store, useSettings, useStore } from '../lib/store'
 
 const TAKE_MS = 2200
@@ -27,66 +28,60 @@ export function PracticePage() {
   const [error, setError] = useState<string | null>(null)
   const [showGhost, setShowGhost] = useState(true)
 
-  const buffer = useRef<number[][]>([])
-  const recording = useRef(false)
-
-  const onFrame = useCallback((r: LandmarkResult) => {
-    if (!recording.current) return
-    buffer.current.push(Array.from(r.frame, (v) => Math.round(v * 10000) / 10000))
-  }, [])
+  const take = useTake()
 
   const attemptsForTarget = practice.filter((p) => p.sign === target)
   const accuracy = attemptsForTarget.length
     ? attemptsForTarget.filter((p) => p.correct).length / attemptsForTarget.length
     : null
 
-  const start = () => {
-    if (!target) return
+  // One straight-line async flow: countdown -> record -> check. Nothing here
+  // depends on effect cleanup, so the take always ends.
+  const start = async () => {
+    if (!target || phase === 'counting' || phase === 'recording' || phase === 'checking') return
     setResult(null)
     setError(null)
-    setPhase('counting')
-    setCount(COUNTDOWN)
+    let finished = false
+    try {
+      setPhase('counting')
+      for (let i = COUNTDOWN; i > 0; i--) {
+        setCount(i)
+        await sleep(800)
+        if (!take.isAlive()) return
+      }
+      setCount(0)
+      setPhase('recording')
+      const { frames, handFrames } = await take.capture(TAKE_MS)
+      if (!take.isAlive()) return
+
+      setPhase('checking')
+      if (frames.length < 10) {
+        throw new Error('Too few frames captured. Make sure the camera is running and you are in frame.')
+      }
+      if (handFrames < 5) {
+        throw new Error('I could not see your hands. Move them into frame and try again.')
+      }
+      const prediction = await api.recognizeClip(frames)
+      if (!take.isAlive()) return
+      setResult(prediction)
+      finished = true
+      store.addPractice({
+        at: Date.now(),
+        sign: target,
+        predicted: prediction.sign,
+        confidence: prediction.confidence,
+        correct: prediction.sign === target,
+      })
+    } catch (e) {
+      if (take.isAlive()) setError(explainError(e))
+    } finally {
+      if (take.isAlive()) setPhase(finished ? 'done' : 'ready')
+    }
   }
 
-  // Countdown, then record a fixed take, then classify it.
-  useEffect(() => {
-    if (phase !== 'counting') return
-    if (count === 0) {
-      buffer.current = []
-      recording.current = true
-      setPhase('recording')
-      const id = window.setTimeout(async () => {
-        recording.current = false
-        const frames = buffer.current
-        setPhase('checking')
-        if (frames.length < 10) {
-          setError('Too few frames captured. Make sure the camera is running and you are in frame.')
-          setPhase('ready')
-          return
-        }
-        try {
-          const prediction = await api.recognizeClip(frames)
-          setResult(prediction)
-          store.addPractice({
-            at: Date.now(),
-            sign: target,
-            predicted: prediction.sign,
-            confidence: prediction.confidence,
-            correct: prediction.sign === target,
-          })
-          setPhase('done')
-        } catch (e) {
-          setError((e as Error).message)
-          setPhase('ready')
-        }
-      }, TAKE_MS)
-      return () => window.clearTimeout(id)
-    }
-    const id = window.setTimeout(() => setCount((c) => c - 1), 800)
-    return () => window.clearTimeout(id)
-  }, [phase, count, target])
-
-  const correct = result?.sign === target
+  const sawNothing = result?.sign === IDLE_LABEL
+  const correct = !sawNothing && result?.sign === target
+  const unsure = correct && (result?.confidence ?? 0) < 0.6
 
   return (
     <div>
@@ -105,7 +100,7 @@ export function PracticePage() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <CameraStage
-          onFrame={onFrame}
+          onFrame={take.onFrame}
           ghostSign={showGhost ? target : null}
           mirror={settings.mirror}
           debug={settings.debug}
@@ -124,7 +119,7 @@ export function PracticePage() {
                 type="button"
                 className="btn-primary"
                 disabled={!target || phase === 'counting' || phase === 'recording' || phase === 'checking'}
-                onClick={start}
+                onClick={() => void start()}
               >
                 {phase === 'checking' ? 'Checking…' : 'Record attempt'}
               </button>
@@ -195,12 +190,22 @@ export function PracticePage() {
                   )}
                 >
                   <p className="text-lg font-bold">
-                    {correct ? 'Correct' : `That looked like "${result.sign ?? 'nothing'}"`}
+                    {sawNothing
+                      ? 'No sign detected'
+                      : correct
+                        ? unsure
+                          ? 'Probably right'
+                          : 'Correct'
+                        : `That looked like "${result.sign ?? 'nothing'}"`}
                   </p>
                   <p className="mt-0.5 text-sm">
-                    {correct
-                      ? `Recognised as "${target}".`
-                      : `We were aiming for "${target}". Watch the reference again and try a slower, larger movement.`}
+                    {sawNothing
+                      ? 'The model saw hands resting or too little movement. Sign during the whole take, larger and slower.'
+                      : correct
+                        ? unsure
+                          ? `Recognised as "${target}", but the model was not very sure. Try a bigger, cleaner movement.`
+                          : `Recognised as "${target}".`
+                        : `We were aiming for "${target}". Watch the reference again and try a slower, larger movement.`}
                   </p>
                 </div>
                 <ConfidenceBar value={result.confidence} />

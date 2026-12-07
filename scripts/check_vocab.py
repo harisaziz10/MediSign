@@ -105,6 +105,7 @@ def main() -> int:
         encoding="utf-8",
     )
     print(f"\nWritten: {report}")
+    r
     print("Decide the final sign list, then edit SIGNS in src/medisign/config.py.")
     return 0
 
