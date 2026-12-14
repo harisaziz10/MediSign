@@ -52,11 +52,6 @@ export function QuizPage() {
     if (!question && names.length >= 4) nextQuestion()
   }, [names, question, nextQuestion])
 
-  useEffect(() => {
-    setQuestion(null)
-    setAnswer(null)
-  }, [mode])
-
   const record = (correct: boolean, given: string) => {
     if (!question) return
     store.addQuiz({ at: Date.now(), mode, sign: question, answer: given, correct })
@@ -141,7 +136,11 @@ export function QuizPage() {
           <button
             key={m}
             type="button"
-            onClick={() => setMode(m)}
+            onClick={() => {
+              setMode(m)
+              setQuestion(null)
+              setAnswer(null)
+            }}
             className={cx(
               'rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
               mode === m ? 'bg-white shadow-sm dark:bg-slate-900' : 'text-slate-500',

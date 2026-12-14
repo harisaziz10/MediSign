@@ -115,20 +115,19 @@ EPS = 1e-6
 
 @dataclass
 class SmoothingConfig:
-    confidence_threshold: float = 0.45   # min probability to accept a prediction
+    confidence_threshold: float = 0.30   # min probability to accept a prediction
     consecutive_k: int = 2               # agreeing frames needed to emit a result
-    cooldown_s: float = 1.0              # silence after emitting a result
+    cooldown_s: float = 0.6              # silence after emitting a result
     idle_label: str = IDLE_LABEL
 
 @dataclass
 class SegmentConfig:
-    """Detects when a sign starts and stops in the live stream."""
-    motion_start: float = 0.012     # normalised motion energy to enter 'signing'
-    motion_stop: float = 0.006      # drop below this to leave 'signing'
-    min_frames: int = 12            # shorter bursts are noise
-    max_frames: int = 90            # ~3 s at 30 fps, then force a decision
-    stop_frames: int = 6            # consecutive still frames that end a sign
-    window_frames: int = 60         # fallback fixed window (~2 s)
+    motion_start: float = 0.012
+    motion_stop: float = 0.010      # was 0.006: easier to count as "stopped"
+    min_frames: int = 12
+    max_frames: int = 60            # was 90: the worst-case wait drops to about 2 s
+    stop_frames: int = 4            # was 6: ends the sign sooner
+    window_frames: int = 60
 
 @dataclass
 class TrainConfig:

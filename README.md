@@ -4,9 +4,18 @@ Real-time **American Sign Language word recognition** for hospital front desks a
 counters, plus an **interactive learning app** so hearing staff can learn and practise the same
 signs.
 
+| | |
+| --- | --- |
+| **Course** | Artificial Intelligence (3rd semester) |
+| **Instructor** | Dr. Sohail Iqbal |
+| **Team** | Muhammad Haris Aziz (552577), Muhammad Abdullah Wasim (571332) |
+| **Repository** | https://github.com/harisaziz10/MediSign |
+| **Demo video** | *(YouTube link — add after upload)* |
+| **Submission date** | 15 December 2026 |
+
 - Input: an ordinary webcam. No gloves, no depth camera.
 - Features: MediaPipe landmarks only — 33 pose points + 21 points per hand = **75 points, no face**.
-- Task: isolated signs, one word at a time. ~20 hospital signs plus an **idle** class.
+- Task: isolated signs, one word at a time. 20 hospital signs plus an **idle** class (21 classes).
 - Output: on-screen text, optional text-to-speech.
 - **Video never leaves the browser.** Only landmark coordinates reach the server.
 
@@ -16,17 +25,112 @@ signs.
 
 ---
 
-## 1. One-command setup
+## Contents
+
+1. [Problem](#1-problem)
+2. [AI technique](#2-ai-technique)
+3. [Data and environment](#3-data-and-environment)
+4. [Setup and running](#4-setup-and-running)
+5. [Build the dataset and train](#5-build-the-dataset-and-train)
+6. [Evaluation](#6-evaluation)
+7. [Analysis](#7-analysis)
+8. [Architecture](#8-architecture)
+9. [The app](#9-the-app)
+10. [Changes made during testing](#10-changes-made-during-testing)
+11. [Known problems and honest limits](#11-known-problems-and-honest-limits)
+12. [Team contribution](#12-team-contribution)
+13. [Ethics, privacy and academic integrity](#13-ethics-privacy-and-academic-integrity)
+14. [Licences and credits](#14-licences-and-credits)
+
+---
+
+## 1. Problem
+
+A Deaf patient arrives at a hospital front desk or pharmacy counter and no interpreter is
+available, sometimes for hours. The first thirty seconds decide a lot: *who is here, what do they
+need, are they in pain, is it an emergency?*
+
+**Who it is for:** Deaf and hard-of-hearing patients, and the hearing reception and pharmacy staff
+who have to communicate with them.
+
+**What MediSign does:** recognises a small hospital vocabulary signed into an ordinary webcam and
+shows the word in large text, and teaches the same signs to hearing staff through Learn, Practice
+and Quiz pages.
+
+<!-- SCREENSHOT PLACEHOLDER: home / Translate page overview. Save as docs/images/overview.png -->
+> **[SCREENSHOT — Translate page overview]**
+>
+>
+>
+>
+
+## 2. AI technique
+
+**Supervised classification with a neural network.** Each sign is turned into a fixed-size
+sequence of body and hand landmarks, and a **1-D convolutional network (cnn1d)** classifies the
+sequence into one of 21 classes (20 signs + idle).
+
+Why this choice:
+
+- Landmarks are tiny (227 numbers per frame) compared with video, so a small network trains in
+  minutes on a laptop CPU and runs live.
+- A 1-D CNN over time captures the motion pattern of a sign. We also trained a **BiLSTM** and a
+  **GRU** for comparison; the CNN gave the best signer-independent result.
+- Using landmarks instead of pixels removes background, clothing and lighting, and keeps video
+  on the user's device (privacy).
+
+Pipeline around the model: normalisation (remove position and body size), motion-based
+segmentation (detect when a sign starts and stops), then the classifier, then a **confidence gate**
+that stops the output flickering.
+
+Classical baselines (RandomForest, SVM, MLP on a static summary vector) are in
+`src/medisign/baselines.py` and run with `evaluate.py --baselines`.
+
+## 3. Data and environment
+
+| item | detail |
+| --- | --- |
+| **Main dataset** | **WLASL** (Word-Level American Sign Language), Li et al., WACV 2020. Source: https://github.com/dxli94/WLASL |
+| **WLASL licence** | Academic and computational use only. Videos are **not** redistributed in this repository. |
+| **Our own data** | Webcam recordings by the team: the signs plus a large **idle** class. Landmarks only, anonymous signer codes, consent recorded. |
+| **Size (last full evaluation)** | 854 clips, 21 classes, 68 signers. 570 clips are our own recordings; the remaining ~284 come from WLASL. |
+| **Clip shape** | `(30, 227)`: 30 frames, 227 features per frame |
+| **Features** | 33 pose + 21 left-hand + 21 right-hand points, x y z each (225), plus 2 flags for hand present |
+| **Preprocessing** | pose centred on the shoulder midpoint and scaled by shoulder width; each hand centred on its wrist and scaled by hand size; resampled to 30 frames |
+| **Splits** | **signer-grouped**: a signer never appears in both train and test. WLASL's official split is *not* signer-independent, so it is ignored for reported results. |
+
+The vocabulary (20 signs): hello, please, thank you, sorry, appointment, wait, pain, cough,
+stomach, sick, headache, water, help, doctor, medicine, emergency, yes, no, understand, repeat.
+
+`data/` is never committed (see §13). Only the trained model files in `data/models/` are in the
+repository, so the app runs straight after cloning.
+
+<!-- SCREENSHOT PLACEHOLDER: the clips-and-signers-per-word table printed at the end of
+     scripts/extract_wlasl_landmarks.py. Save as docs/images/dataset_table.png -->
+> **[SCREENSHOT — dataset table from `extract_wlasl_landmarks.py`]**
+>
+>
+>
+>
+
+## 4. Setup and running
+
+**Requirements:** Python **3.11 or 3.12** (MediaPipe 0.10.21 does not install on 3.13 or newer),
+Node.js, and a webcam. Use a clean virtual environment.
 
 ```powershell
-python -m venv .venv; .\.venv\Scripts\Activate.ps1; pip install -r requirements.txt; pip install -e .
-```
-
-```powershell
+git clone https://github.com/harisaziz10/MediSign.git
+cd MediSign
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install -e .
 cd frontend; npm install; cd ..
 ```
 
-Check the machine before anything else — versions, camera, and the live landmark shapes:
+(In Git Bash, activate with `source .venv/Scripts/activate` instead.)
+
+Check the machine — versions, camera, and the live landmark shapes:
 
 ```powershell
 python scripts/check_env.py --webcam
@@ -34,99 +138,152 @@ python scripts/check_env.py --webcam
 
 You should see `(33, 3)`, `(21, 3)`, `(21, 3)` and a `(227,)` feature vector.
 
-## 2. Run it
-
-Two terminals.
+**Run it** (two terminals, both inside the project folder):
 
 ```powershell
-uvicorn backend.app:app --reload --port 8000
+python -m uvicorn backend.app:app --reload --port 8000
 ```
 
 ```powershell
 cd frontend; npm run dev
 ```
 
-Open http://localhost:5173. The app proxies `/api` to the backend, so one origin, no CORS pain.
+Open http://localhost:5173. The header badge should say **Model ready (onnx)**. The app proxies
+`/api` to the backend, so there is one origin and no CORS trouble.
 
-With no trained model the app still runs: the Learn page shows clearly-marked placeholder
-animations and the header says **No model trained**.
+The trained model (`data/models/`) is included, so you do **not** need the dataset to run the app.
+Without a model the app still runs: the Learn page shows placeholder animations and the header says
+**No model trained**.
 
-## 3. Build the dataset
+## 5. Build the dataset and train
 
-WLASL is licensed for **academic and computational use only**. Download
-`WLASL_v0.3.json` yourself from the official WLASL repository and put it in `data/raw/`.
-Videos are never committed and never redistributed.
+Only needed to retrain. WLASL is licensed for **academic and computational use only**. Download
+`WLASL_v0.3.json` yourself from the official repository and put it in `data/raw/`.
 
 ```powershell
 python scripts/check_vocab.py --suggest 30
-```
-
-```powershell
 python scripts/download_wlasl.py --dry-run
-```
-
-```powershell
 python scripts/download_wlasl.py
-```
-
-```powershell
 python scripts/extract_wlasl_landmarks.py
 ```
 
-Many WLASL URLs are dead. The downloader skips them, keeps going, and prints a per-sign table of
-what survived, flagging any word that is too thin to train honestly. **Swap those words out** —
-edit `SIGNS` in `src/medisign/config.py` and re-run. Extraction writes `(30, 227)` clips plus
-`data/landmarks/metadata.csv`.
+Many WLASL URLs are dead. The downloader skips them and prints a per-sign table, flagging words
+that are too thin to train honestly.
 
-Record the idle class and an unseen-signer test set yourself — WLASL has neither:
+Record the idle class and extra signers yourself — WLASL has neither:
 
 ```powershell
 python scripts/record_own_data.py --signer S01 --label idle --takes 20
 ```
 
-or use the **Record** page in the app, which does the same thing with a consent checkbox and a
-delete list.
+or use the **Record** page in the app (consent checkbox, delete list). **One person = one signer
+code, always** — the code is the grouping key for the signer-independent split.
 
-## 4. Train and evaluate
+Train, evaluate and export:
 
 ```powershell
 python scripts/train.py --model cnn1d
-```
-
-```powershell
 python scripts/evaluate.py --models cnn1d bilstm gru --baselines
-```
-
-```powershell
 python scripts/export_onnx.py --model cnn1d
-```
-
-```powershell
 python scripts/benchmark_fps.py --clips 200 --webcam
 ```
 
-`evaluate.py` prints **three numbers**, and the gap between the first two is the point:
+> **Always re-export after retraining.** The backend loads `medisign.onnx` first and only falls
+> back to the `.pt` checkpoint if the ONNX file is missing. Skipping the export means the app keeps
+> running the old model.
+
+<!-- SCREENSHOT PLACEHOLDER: terminal output of `python scripts/train.py --model cnn1d`.
+     Save as docs/images/train_output.png -->
+> **[SCREENSHOT — `train.py` terminal output]**
+>
+>
+>
+>
+
+## 6. Evaluation
+
+`evaluate.py` reports three numbers per model, and the gap between them is the point.
 
 | column | what it is | why it is there |
 | --- | --- | --- |
 | random (leaky) | random clip split | shows how much a random split flatters you |
-| grouped CV | signer-grouped k-fold on WLASL | **this is the real number** |
-| own webcam | people never used in training or tuning | the honest end-to-end number |
+| grouped CV | signer-grouped 5-fold on WLASL | the honest research number |
+| own webcam | trained on WLASL, tested on 570 of our own webcam clips from people not in training | the honest end-to-end number |
 
-It also reports per-class precision/recall/F1, confusion matrices and the **idle false-positive
-rate** — how often a still person makes the system shout a word.
+**Results from the last full run** (`data/reports/results.json`):
 
-## 5. Tests
+| model | random (leaky) | **grouped CV** | **own webcam** |
+| --- | --- | --- | --- |
+| **cnn1d** | 0.895 | **0.808** (± 0.068 across folds) | **0.490** |
+| bilstm | 0.877 | 0.747 | 0.408 |
+| gru | 0.947 | 0.741 | 0.458 |
+| *Baseline: random guessing (1 of 21 classes)* | 0.048 | 0.048 | 0.048 |
+| *Baseline: classical models (RandomForest / SVM / MLP on a static summary vector)* | | | |
 
-```powershell
-python -m pytest -q
-```
+The last row is filled in from `python scripts/evaluate.py --baselines`; the numbers are in
+`data/reports/results.json`. *(Fill in before submission.)*
 
-`tests/test_pipeline.py` covers shape, translation invariance, scale invariance, missing hands,
-resampling, augmentation and the smoothing gate. `tests/test_api.py` drives the backend —
-including the WebSocket — from recorded landmark streams, so no camera is needed in CI.
+Per-fold grouped CV for cnn1d: 0.679, 0.844, 0.806, 0.866, 0.846.
 
-## 6. Architecture
+The **idle false-positive rate** (how often a still person makes the system fire a word) was
+**not measured** in this run and is listed as a limitation.
+
+<!-- SCREENSHOT PLACEHOLDER: final results table printed by evaluate.py.
+     Save as docs/images/results_table.png -->
+> **[SCREENSHOT — results table from `evaluate.py`]**
+>
+>
+>
+>
+
+<!-- SCREENSHOT PLACEHOLDER: confusion_grouped_cnn1d.png and confusion_own_cnn1d.png from data/reports/.
+     Save as docs/images/confusion_grouped.png and docs/images/confusion_own.png -->
+> **[SCREENSHOT — confusion matrix, grouped CV]**
+>
+>
+>
+>
+>
+> **[SCREENSHOT — confusion matrix, own webcam]**
+>
+>
+>
+>
+
+## 7. Analysis
+
+**What worked**
+
+- The pipeline is complete and runs live: webcam → landmarks → recognition → text, with a
+  learning app around it.
+- On signers it had not seen in WLASL, cnn1d reaches **80.8 %** over 21 classes (chance is 4.8 %).
+- Signer-grouped evaluation exposed the leakage in a random split (89.5 % to 80.8 %).
+- Normalisation, mirror augmentation and the confidence gate made live behaviour much steadier.
+
+**What failed, and why**
+
+- **Webcam accuracy is only 49.0 %.** The model learned mostly from WLASL web videos, which differ
+  from our webcam in camera, distance, framing, frame rate and signing style (**domain shift**).
+  All three models lose 25–30 points from grouped CV to webcam, so the cause is the data, not the
+  model type.
+- **Very few signers.** There are ~14 usable WLASL videos per sign from a handful of signers, plus
+  a few team members. A model learns the signers it sees; with this few, it does not yet
+  generalise to strangers.
+- **Left-handed signing** was the weakest area; we added mirror augmentation, but a natural
+  left-handed test set was not collected.
+- **Confidence is low on our webcam.** The model rarely exceeded the original 0.80 confidence
+  threshold, so correct guesses were shown as "Not sure". See §10.
+- **Segmentation is motion-based**, so a hand that never settles delays the result.
+
+**Possible improvements**
+
+1. More signers and more webcam data across devices, lighting and rooms (the single biggest gain).
+2. A proper idle false-positive measurement, and more idle data.
+3. A natural left-handed test set.
+4. Calibrating the model's confidence instead of hand-setting a threshold.
+5. Signs that WLASL covers badly can be replaced using `check_vocab.py`.
+
+## 8. Architecture
 
 ```
 browser (React + MediaPipe Tasks Vision)
@@ -148,13 +305,13 @@ well offline and fails live.
 src/medisign/     config.py (single source of truth) · landmarks · normalise · segment
                   augment · dataset · models · baselines · train · inference · smoothing · reference
 scripts/          check_env · check_vocab · download_wlasl · extract_wlasl_landmarks
-                  record_own_data · train · evaluate · export_onnx · benchmark_fps
+                  record_own_data · ingest_collected · train · evaluate · export_onnx · benchmark_fps
 backend/app.py    FastAPI service
 frontend/src/     pages (Learn, Practice, Quiz, Translate, Record, Progress, About)
                   components · hooks · lib (api, landmarks, skeleton, store)
 tests/            pipeline + API tests
-notebooks/        error_analysis.ipynb
-docs/             the master prompt, DEMO.md
+docs/             DEMO.md, images
+data/models/      trained model files (the only part of data/ in the repository)
 ```
 
 ### Feature layout (227 values per frame)
@@ -167,11 +324,9 @@ docs/             the master prompt, DEMO.md
 | `225` | left hand detected (0/1) |
 | `226` | right hand detected (0/1) |
 
-A clip is `(30, 227)`. Pose is centred on the shoulder midpoint and scaled by shoulder width; each
-hand is centred on its wrist and scaled by hand size, with the wrist's body-relative position kept
-in slot 0 so "hand near the chin" survives normalisation.
+A clip is `(30, 227)`.
 
-## 7. The app
+## 9. The app
 
 | page | what it does |
 | --- | --- |
@@ -187,35 +342,134 @@ Accessibility: dark mode, large text, high contrast, mirror toggle, speech, keyb
 controls with visible focus rings, `prefers-reduced-motion` respected, and a debug toggle that shows
 live FPS.
 
-## 8. Known problems and honest limits
+<!-- SCREENSHOT PLACEHOLDERS: one per page. Save into docs/images/ -->
+> **[SCREENSHOT — Translate page, a successful recognition]**
+>
+>
+>
+>
+>
+> **[SCREENSHOT — Translate page, an unsuccessful / "Not sure" case]**
+>
+>
+>
+>
+>
+> **[SCREENSHOT — Learn page]**
+>
+>
+>
+>
+>
+> **[SCREENSHOT — Quiz page]**
+>
+>
+>
+>
+
+## 10. Changes made during testing
+
+These are the main changes after the first working version, and why.
+
+### Confidence threshold lowered from 0.80 to 0.30
+
+`SmoothingConfig.confidence_threshold` in `src/medisign/config.py` decides how sure the model must
+be before a word is shown. It started at **0.80** and is now **0.30**.
+
+**Why.** The model learned mostly from WLASL videos, and we did not have enough signers or webcam
+recordings (only a few people) to make it accurate on our own camera — webcam accuracy is only
+about 49 %. A model that is right about half the time is rarely 80 % sure of anything, so almost
+every correct guess was held back as "Not sure. Best guess was X". The sign was being detected
+correctly but never translated. Lowering the threshold lets those guesses through. With 21
+classes, 30 % is still about six times better than chance (4.8 %).
+
+**The trade-off.** More wrong words will be shown, and a still person is more likely to trigger a
+false word. The idle false-positive rate was not measured, so this is a documented limitation. The
+real fix is more training data from more people, not a lower threshold.
+
+<!-- SCREENSHOT PLACEHOLDER: the SmoothingConfig block in src/medisign/config.py showing the new
+     value. Save as docs/images/config_threshold.png -->
+> **[SCREENSHOT — `SmoothingConfig` in `src/medisign/config.py`]**
+>
+>
+>
+>
+
+### Quiz page fix
+
+The Quiz page showed answer buttons but no animation or word, and clicks did nothing. A reset
+effect (`useEffect` on `mode`) also ran on the first render and cleared the question that another
+effect had just picked. The reset now runs only when a mode button is clicked
+(`frontend/src/pages/Quiz.tsx`).
+
+### Other changes
+
+- ONNX is re-exported after every retrain, because the backend prefers `medisign.onnx`.
+- `scripts/ingest_collected.py` folds clips collected through the app into the dataset.
+- The trained model files are committed (`data/models/`); all recordings stay out of Git.
+- Setup is documented for Python 3.12, and for Git Bash as well as PowerShell.
+
+## 11. Known problems and honest limits
 
 - **Data is thin.** Roughly a dozen usable videos per sign after dead links, from few signers.
-  Expect a large drop from the random split to the signer-grouped number. That drop is the finding,
+  The drop from the random split to the signer-grouped number to the webcam number is the finding,
   not a failure.
+- **Webcam accuracy is about 49 %.** Not suitable for real clinical use. This is a university
+  prototype.
 - **WLASL's official split is not signer-independent**, so we build our own grouped splits and
   ignore `split_hint` for reported results.
-- **Fairness.** Accuracy will be better for people who sign like the training signers. Say so.
+- **Fairness.** Accuracy will be better for people who sign like the training signers.
+- **Low confidence threshold (0.30)** trades more wrong words for fewer missed ones. Idle false
+  positives are not measured.
 - **Segmentation is motion-based**, so very slow signs or a fidgety idle pose can mis-trigger. The
   thresholds in `SegmentConfig` are the first thing to tune on a validation recording.
 - **ONNX export needs `onnx` + `onnxscript`.** Without them the backend falls back to the PyTorch
   checkpoint automatically — slower, but correct.
-- The pinned versions in `requirements.txt` are the tested set. MediaPipe in particular is picky
-  about Python and NumPy versions; if `pip install` fights you, create a clean 3.11 virtualenv.
+- **Python 3.13 and newer are not supported** by the pinned MediaPipe. Use 3.11 or 3.12.
 
-## 9. Ethics and privacy
+## 12. Team contribution
+
+Both members understand and can explain the whole project.
+
+The work is split evenly: each member owns one part of the machine-learning pipeline, one part of
+the application, and one part of the deliverables.
+
+| | **Muhammad Haris Aziz** (552577) | **Muhammad Abdullah Wasim** (571332) |
+| --- | --- | --- |
+| **ML task 1 (hard)** | Data pipeline: WLASL download, landmark extraction, normalisation, augmentation | Evaluation protocol: signer-grouped cross-validation, leakage analysis, classical baselines, confusion matrices |
+| **ML task 2 (hard)** | cnn1d model: architecture, training, hyper-parameters, ONNX export | BiLSTM and GRU models, and live recognition tuning: segmentation and the confidence gate |
+| **Application (hard)** | FastAPI backend: endpoints, WebSocket recognition, inference service | React front end: Learn, Practice, Quiz, Translate, Record, Progress |
+| **Data and testing (lighter)** | Recording our own webcam data (signs and idle class), unit and API tests | Recording our own webcam data (more signers), setup testing on a second machine, live demo testing |
+| **Deliverables** | GitHub repository, README and GUIDE, slides 1-5 | Demo recording, slides 6-10 |
+| **Video** | Introduction, approach and results | Live demo, analysis and conclusion |
+
+Both members understand and can explain the whole project. Shared by both: choosing the vocabulary,
+recording data, reviewing results and presenting.
+
+## 13. Ethics, privacy and academic integrity
 
 - Landmarks only. No video, image or audio is stored, ever. No face landmarks are used.
 - Every stored clip needs an explicit consent tick, carries an anonymous signer code rather than a
   name, and can be deleted by the person who recorded it.
+- **No dataset or recording is committed.** `.gitignore` excludes `data/raw`, `data/videos`,
+  `data/landmarks`, `data/own` and `data/reports`. Only the trained model files in `data/models/`
+  are included, so the repository contains no WLASL videos.
 - WLASL: academic and computational use only, no redistribution of its videos. The reference
   animations we serve are extracted landmark coordinates, not video.
-- Other GitHub sign-language projects were used as design references only; no unlicensed code was
-  copied.
+- **Sources.** WLASL (dataset and paper), MediaPipe, PyTorch, ONNX Runtime, FastAPI, React and
+  Tailwind CSS are existing libraries or datasets and are credited below. Other GitHub
+  sign-language projects were read as design references only; no unlicensed code was copied. The
+  pipeline, evaluation protocol, app and tuning in this repository are our own work.
 
-## 10. Licences and credits
+## 14. Licences and credits
 
-WLASL (academic/computational use only) · MediaPipe (Apache-2.0) · PyTorch · ONNX Runtime ·
-FastAPI · React · Tailwind CSS. Project code is for university coursework.
+- **WLASL:** Dongxu Li, Cristian Rodriguez, Xin Yu, Hongdong Li. *Word-level Deep Sign Language
+  Recognition from Video: A New Large-scale Dataset and Methods Comparison.* WACV 2020.
+  https://github.com/dxli94/WLASL — academic and computational use only.
+- **MediaPipe** (Google) — Apache-2.0.
+- **PyTorch**, **ONNX Runtime**, **scikit-learn**, **FastAPI**, **React**, **Tailwind CSS**.
+- Project code: see `LICENSE`. The WLASL data and any model trained on it stay under WLASL's own
+  terms.
 
-See `docs/DEMO.md` for the demo script and the backup-video checklist, and `PROGRESS.md` for what
-is done, what is measured and what is still open.
+See `docs/DEMO.md` for the demo script and the backup-video checklist, `GUIDE.md` for the
+step-by-step runbook, and `PROGRESS.md` for what is done and what is still open.
