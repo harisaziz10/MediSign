@@ -57,9 +57,9 @@ who have to communicate with them.
 shows the word in large text, and teaches the same signs to hearing staff through Learn, Practice
 and Quiz pages.
 
-<!-- SCREENSHOT PLACEHOLDER: home / Translate page overview. Save as docs/images/overview.png -->
+
 > **[SCREENSHOT — Translate page overview]**
->
+><img width="1878" height="912" alt="Screenshot 2026-12-14 235351" src="https://github.com/user-attachments/assets/5ca3e9df-5a9d-4d9e-974c-982ba2ddc03a" />
 >
 >
 >
@@ -105,10 +105,9 @@ stomach, sick, headache, water, help, doctor, medicine, emergency, yes, no, unde
 `data/` is never committed (see §13). Only the trained model files in `data/models/` are in the
 repository, so the app runs straight after cloning.
 
-<!-- SCREENSHOT PLACEHOLDER: the clips-and-signers-per-word table printed at the end of
-     scripts/extract_wlasl_landmarks.py. Save as docs/images/dataset_table.png -->
 > **[SCREENSHOT — dataset table from `extract_wlasl_landmarks.py`]**
->
+><img width="923" height="543" alt="Screenshot 2026-12-14 231136" src="https://github.com/user-attachments/assets/f25986bf-b645-41bf-8c2a-6f0249719cca" />
+
 >
 >
 >
@@ -192,10 +191,10 @@ python scripts/benchmark_fps.py --clips 200 --webcam
 > back to the `.pt` checkpoint if the ONNX file is missing. Skipping the export means the app keeps
 > running the old model.
 
-<!-- SCREENSHOT PLACEHOLDER: terminal output of `python scripts/train.py --model cnn1d`.
-     Save as docs/images/train_output.png -->
+
 > **[SCREENSHOT — `train.py` terminal output]**
->
+><img width="940" height="726" alt="Screenshot 2026-12-14 133147" src="https://github.com/user-attachments/assets/4f7c9156-21a6-401c-a91e-10809f158ff0" />
+
 >
 >
 >
@@ -228,27 +227,15 @@ Per-fold grouped CV for cnn1d: 0.679, 0.844, 0.806, 0.866, 0.846.
 The **idle false-positive rate** (how often a still person makes the system fire a word) was
 **not measured** in this run and is listed as a limitation.
 
-<!-- SCREENSHOT PLACEHOLDER: final results table printed by evaluate.py.
-     Save as docs/images/results_table.png -->
+
 > **[SCREENSHOT — results table from `evaluate.py`]**
->
+><img width="967" height="327" alt="Screenshot 2026-12-14 141622" src="https://github.com/user-attachments/assets/059b8293-b734-421d-87df-99a21c700c6a" />
+
 >
 >
 >
 
-<!-- SCREENSHOT PLACEHOLDER: confusion_grouped_cnn1d.png and confusion_own_cnn1d.png from data/reports/.
-     Save as docs/images/confusion_grouped.png and docs/images/confusion_own.png -->
-> **[SCREENSHOT — confusion matrix, grouped CV]**
->
->
->
->
->
-> **[SCREENSHOT — confusion matrix, own webcam]**
->
->
->
->
+
 
 ## 7. Analysis
 
@@ -342,27 +329,31 @@ Accessibility: dark mode, large text, high contrast, mirror toggle, speech, keyb
 controls with visible focus rings, `prefers-reduced-motion` respected, and a debug toggle that shows
 live FPS.
 
-<!-- SCREENSHOT PLACEHOLDERS: one per page. Save into docs/images/ -->
+
 > **[SCREENSHOT — Translate page, a successful recognition]**
->
+><img width="1878" height="912" alt="Screenshot 2026-12-14 235351" src="https://github.com/user-attachments/assets/4db204b8-a06b-4fef-93bf-31a851c13f35" />
+
 >
 >
 >
 >
 > **[SCREENSHOT — Translate page, an unsuccessful / "Not sure" case]**
->
+><img width="1913" height="905" alt="Screenshot 2026-12-14 235113" src="https://github.com/user-attachments/assets/35123c1f-c90d-4d89-a993-8963d8e38d3d" />
+
 >
 >
 >
 >
 > **[SCREENSHOT — Learn page]**
->
+><img width="1743" height="902" alt="Screenshot 2026-12-14 235613" src="https://github.com/user-attachments/assets/02d1b0be-c967-4a11-8c6e-76f71b49ad49" />
+
 >
 >
 >
 >
 > **[SCREENSHOT — Quiz page]**
->
+><img width="1695" height="912" alt="Screenshot 2026-12-14 235724" src="https://github.com/user-attachments/assets/e0e0d9cd-c744-4643-9c36-80548769b1ef" />
+
 >
 >
 >
@@ -387,10 +378,10 @@ classes, 30 % is still about six times better than chance (4.8 %).
 false word. The idle false-positive rate was not measured, so this is a documented limitation. The
 real fix is more training data from more people, not a lower threshold.
 
-<!-- SCREENSHOT PLACEHOLDER: the SmoothingConfig block in src/medisign/config.py showing the new
-     value. Save as docs/images/config_threshold.png -->
+
 > **[SCREENSHOT — `SmoothingConfig` in `src/medisign/config.py`]**
->
+><img width="905" height="191" alt="Screenshot 2026-12-14 234904" src="https://github.com/user-attachments/assets/17b2015e-4f61-42a4-9a00-0cd0209055c7" />
+
 >
 >
 >
