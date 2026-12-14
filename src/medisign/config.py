@@ -115,8 +115,8 @@ EPS = 1e-6
 
 @dataclass
 class SmoothingConfig:
-    confidence_threshold: float = 0.80   # min probability to accept a prediction
-    consecutive_k: int = 4               # agreeing frames needed to emit a result
+    confidence_threshold: float = 0.45   # min probability to accept a prediction
+    consecutive_k: int = 2               # agreeing frames needed to emit a result
     cooldown_s: float = 1.0              # silence after emitting a result
     idle_label: str = IDLE_LABEL
 
