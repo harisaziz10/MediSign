@@ -10,7 +10,7 @@ signs.
 | **Instructor** | Dr. Sohail Iqbal |
 | **Team** | Muhammad Haris Aziz (552577), Muhammad Abdullah Wasim (571332) |
 | **Repository** | https://github.com/harisaziz10/MediSign |
-| **Demo video** | *(YouTube link — add after upload)* |
+| **Demo video** | https://youtu.be/7xeSQRZc3bw |
 | **Submission date** | 15 December 2026 |
 
 - Input: an ordinary webcam. No gloves, no depth camera.
